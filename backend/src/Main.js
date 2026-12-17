@@ -102,6 +102,9 @@ function doPost(e) {
       case 'deleteConfezione':
         data = apiDeleteConfezione_(params);
         break;
+      case 'uploadSds':
+        data = apiUploadSds_(params);
+        break;
       default:
         return errorResponse_('BAD_REQUEST', 'Azione non supportata: ' + action);
     }
