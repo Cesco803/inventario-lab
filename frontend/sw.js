@@ -1,5 +1,5 @@
 // sw.js - Service Worker for offline shell & vendor caching.
-const CACHE_NAME = 'inv-lab-v1';
+const CACHE_NAME = 'inv-lab-v2';
 
 const SHELL_ASSETS = [
   './',
@@ -17,6 +17,7 @@ const SHELL_ASSETS = [
   './js/daSistemareHelper.js',
   './js/scanner.js',
   './js/labels.js',
+  './js/csv-import.js',
   './js/views/home.js',
   './js/views/confezione.js',
   './js/views/sostanza.js',
