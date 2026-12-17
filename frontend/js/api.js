@@ -1,47 +1,68 @@
-// api.js - Backend HTTP client (POST text/plain;charset=utf-8, 60s timeout).
-import { getConfig } from './store.js';
+// frontend/js/csv-import.js
+import { callApi } from './api.js';
 
-export async function callApi(action, params = {}, timeoutMs = 60000) {
-  const { backendUrl, apiToken } = getConfig();
-  if (!backendUrl || !apiToken) {
-    throw new Error('Backend non configurato. Vai in Impostazioni per inserire URL e token.');
-  }
-  if (!navigator.onLine) {
-    throw new Error('Sei offline: le modifiche sono disabilitate.');
-  }
+export function parseReagentCsv(text) {
+  const clean = text.replace(/^\uFEFF/, '').trim();
+  const lines = clean.split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (!lines.length) return [];
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const delimiter = lines[0].includes(';') ? ';' : ',';
+  const splitRow = (line) =>
+    line.split(delimiter).map((cell) => cell.trim().replace(/^"|"$/g, ''));
 
-  try {
-    const res = await fetch(backendUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: apiToken, action, params }),
-      signal: controller.signal,
+  const headers = splitRow(lines[0]).map((h) => h.toLowerCase());
+  const casIdx = headers.findIndex((h) => h.includes('cas'));
+  const qtyIdx = headers.findIndex((h) => h.includes('quant') || h === 'qty' || h === 'qta');
+  const srcIdx = headers.findIndex((h) =>
+    h.includes('source') || h.includes('azienda') || h.includes('produtt') || h.includes('proven')
+  );
+  const unitIdx = headers.findIndex((h) => h.includes('unit') || h === 'um');
+
+  const hasHeader = casIdx !== -1 || qtyIdx !== -1;
+  const start = hasHeader ? 1 : 0;
+
+  const rows = [];
+  for (let i = start; i < lines.length; i++) {
+    const cols = splitRow(lines[i]);
+    const cas = (cols[hasHeader && casIdx !== -1 ? casIdx : 0] || '').replace(/\s+/g, '');
+    if (!cas) continue;
+
+    const rawQty = (cols[hasHeader && qtyIdx !== -1 ? qtyIdx : 1] || '').trim();
+    const unitMatch = rawQty.match(/(kg|mg|ml|l|g|pz)\s*$/i);
+    const numPart = rawQty.replace(/(kg|mg|ml|l|g|pz)\s*$/i, '').replace(',', '.').trim();
+    const parsedQty = numPart === '' ? NaN : parseFloat(numPart);
+    const quantita = Number.isNaN(parsedQty) ? 0 : parsedQty;
+
+    const source = (hasHeader ? (srcIdx !== -1 ? cols[srcIdx] : '') : (cols[2] || '')).trim();
+    const explicitUnit = (hasHeader ? (unitIdx !== -1 ? cols[unitIdx] : '') : (cols[3] || '')).trim();
+    const unita = explicitUnit || (unitMatch ? unitMatch[1] : 'g');
+
+    rows.push({
+      cas,
+      quantita,
+      source,
+      unita: unita || 'g',
     });
-
-    const text = await res.text();
-    let json;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new Error('Risposta non valida dal server.');
-    }
-
-    if (!json.ok) {
-      const msg = json.error?.message || json.error?.code || 'Errore sconosciuto';
-      const err = new Error(msg);
-      err.code = json.error?.code;
-      throw err;
-    }
-    return json.data;
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new Error('Timeout della richiesta (60 s). Riprova.');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
   }
+
+  return rows;
+}
+
+export async function importCsvRowsInBatches(rows, batchSize = 5, onProgress = null) {
+  const allResults = [];
+
+  for (let i = 0; i < rows.length; i += batchSize) {
+    const chunk = rows.slice(i, i + batchSize);
+    const data = await callApi('importCsvBatch', { items: chunk });
+
+    if (Array.isArray(data && data.results)) {
+      allResults.push(...data.results);
+    }
+
+    if (typeof onProgress === 'function') {
+      onProgress(Math.min(i + chunk.length, rows.length), rows.length);
+    }
+  }
+
+  return allResults;
 }
