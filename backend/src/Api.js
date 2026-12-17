@@ -242,4 +242,470 @@ function applyEnrichmentToRecord_(record, cid, preferredCas) {
       record.Densita_stato = 'DA_CONFERMARE';
       record.Densita_candidati = JSON.stringify(dens.candidates);
     } else {
-      record.
+      record.Densita_stato = 'ASSENTE';
+      record.Densita_candidati = JSON.stringify(dens.candidates);
+    }
+  } else if (!data.density) {
+    record.Densita_stato = 'ASSENTE';
+    record.Densita_candidati = '[]';
+  }
+
+  // Temperatures
+  var melt = (data.meltingPoint && !data.meltingPoint._error) ? parseTemperature(data.meltingPoint, 'Melting Point') : { valueC: null, raw: [] };
+  var boil = (data.boilingPoint && !data.boilingPoint._error) ? parseTemperature(data.boilingPoint, 'Boiling Point') : { valueC: null, raw: [] };
+  var flash = (data.flashPoint && !data.flashPoint._error) ? parseTemperature(data.flashPoint, 'Flash Point') : { valueC: null, raw: [] };
+
+  if (melt.valueC !== null) record.T_fusione_C = melt.valueC;
+  if (boil.valueC !== null) record.T_ebollizione_C = boil.valueC;
+  if (flash.valueC !== null) record.Punto_infiammabilita_C = flash.valueC;
+  record.Proprieta_raw = JSON.stringify({
+    melting: melt.raw,
+    boiling: boil.raw,
+    flash: flash.raw,
+  });
+
+  // GHS
+  var hasGhsError = data.ghs && data.ghs._error;
+  if (data.ghs && !hasGhsError) {
+    var ghs = parseGhs(data.ghs);
+    record.GHS_pittogrammi = ghs.pictograms.join(',');
+    record.GHS_avvertenza = ghs.signal;
+    record.Frasi_H = ghs.hCodes.join(',');
+    record.Frasi_P = ghs.pCodes.join(',');
+    record.GHS_fonte = ghs.source;
+  } else if (!data.ghs) {
+    record.GHS_pittogrammi = '';
+    record.GHS_avvertenza = '';
+    record.Frasi_H = '';
+    record.Frasi_P = '';
+    record.GHS_fonte = '';
+  }
+
+  record.Data_arricchimento = nowIso();
+  if (hasPropError && hasGhsError) {
+    record.Stato_arricchimento = 'ERRORE';
+    record.Errore = 'Errore PubChem durante il recupero dati';
+  } else if (hasPropError || hasGhsError) {
+    record.Stato_arricchimento = 'PARZIALE';
+    record.Errore = '';
+  } else {
+    record.Stato_arricchimento = 'OK';
+    record.Errore = '';
+  }
+}
+
+function reenrichSostanzaById_(id) {
+  var data = readSheetData('Sostanze');
+  var rowObj = null;
+  for (var i = 0; i < data.rows.length; i++) {
+    if (data.rows[i].ID_Sostanza === id) {
+      rowObj = data.rows[i];
+      break;
+    }
+  }
+  if (!rowObj) throw makeApiError_('NOT_FOUND', 'Sostanza non trovata: ' + id);
+  if (!rowObj.CID) throw makeApiError_('BAD_REQUEST', 'Sostanza manuale senza CID PubChem.');
+
+  rowObj.Tentativi_arricchimento = Number(rowObj.Tentativi_arricchimento || 0) + 1;
+  try {
+    applyEnrichmentToRecord_(rowObj, rowObj.CID, rowObj.CAS);
+  } catch (e) {
+    rowObj.Stato_arricchimento = 'ERRORE';
+    rowObj.Errore = e.message;
+  }
+  rowObj.Modificato_il = nowIso();
+
+  return withWriteLock_(function () {
+    var fresh = readSheetData('Sostanze');
+    for (var j = 0; j < fresh.rows.length; j++) {
+      if (fresh.rows[j].ID_Sostanza === id) {
+        var saved = updateRowObject(fresh.sheet, fresh.headers, fresh.rows[j]._rowIndex, rowObj);
+        writeLog('reenrichSostanza', 'Sostanze', id, { stato: saved.Stato_arricchimento });
+        return saved;
+      }
+    }
+    throw makeApiError_('NOT_FOUND', 'Sostanza non trovata: ' + id);
+  });
+}
+
+function apiCreateSostanza_(params) {
+  var isManual = Boolean(params && params.manual);
+  var nome = params && params.Nome ? String(params.Nome).trim() : (params && params.nome ? String(params.nome).trim() : '');
+  if (!nome) {
+    throw makeApiError_('BAD_REQUEST', 'Il nome della sostanza è obbligatorio.');
+  }
+
+  var cas = params.CAS || params.cas || '';
+  if (cas && !isValidCas(String(cas).trim())) {
+    throw makeApiError_('CAS_INVALID', 'Il CAS inserito non è valido.');
+  }
+
+  var now = nowIso();
+  var record = withWriteLock_(function () {
+    var id = nextId('S');
+    var obj = {
+      ID_Sostanza: id,
+      Nome: nome,
+      Nome_PubChem: params.Nome_PubChem || '',
+      Nome_IUPAC: params.Nome_IUPAC || '',
+      CAS: cas ? String(cas).trim() : '',
+      CAS_alternativi: params.CAS_alternativi || '',
+      CID: isManual ? '' : (params.cid || params.CID || ''),
+      Formula: params.Formula || '',
+      Massa_molare_g_mol: params.Massa_molare_g_mol !== undefined && params.Massa_molare_g_mol !== '' ? Number(params.Massa_molare_g_mol) : '',
+      SMILES: params.SMILES || '',
+      InChIKey: params.InChIKey || '',
+      Densita_g_mL: params.Densita_g_mL !== undefined && params.Densita_g_mL !== '' ? Number(params.Densita_g_mL) : '',
+      Densita_stato: isManual ? (params.Densita_g_mL ? 'MANUALE' : 'ASSENTE') : 'ASSENTE',
+      Densita_candidati: '[]',
+      T_fusione_C: params.T_fusione_C !== undefined && params.T_fusione_C !== '' ? Number(params.T_fusione_C) : '',
+      T_ebollizione_C: params.T_ebollizione_C !== undefined && params.T_ebollizione_C !== '' ? Number(params.T_ebollizione_C) : '',
+      Punto_infiammabilita_C: params.Punto_infiammabilita_C !== undefined && params.Punto_infiammabilita_C !== '' ? Number(params.Punto_infiammabilita_C) : '',
+      Proprieta_raw: '',
+      GHS_pittogrammi: params.GHS_pittogrammi || '',
+      GHS_avvertenza: params.GHS_avvertenza || '',
+      Frasi_H: params.Frasi_H || '',
+      Frasi_P: params.Frasi_P || '',
+      GHS_fonte: isManual ? 'Manuale' : '',
+      Link_PubChem: '',
+      Stato_arricchimento: isManual ? 'MANUALE' : 'IN_ATTESA',
+      Tentativi_arricchimento: 0,
+      Errore: '',
+      Data_arricchimento: '',
+      Note: params.Note || '',
+      Creato_il: now,
+      Modificato_il: now,
+      Eliminato: false,
+    };
+    var saved = appendRowObject('Sostanze', obj);
+    writeLog('createSostanza', 'Sostanze', id, { nome: nome, manual: isManual, cid: obj.CID });
+    return saved;
+  });
+
+  if (!isManual && record.CID) {
+    return reenrichSostanzaById_(record.ID_Sostanza);
+  }
+  return record;
+}
+
+function apiUpdateSostanza_(params) {
+  var id = params && params.id ? String(params.id).trim() : '';
+  var patch = (params && params.patch) || {};
+  if (!id) throw makeApiError_('BAD_REQUEST', 'ID_Sostanza mancante.');
+
+  var editable = [
+    'Nome', 'CAS', 'Formula', 'Massa_molare_g_mol', 'Densita_g_mL', 'Densita_stato',
+    'T_fusione_C', 'T_ebollizione_C', 'Punto_infiammabilita_C',
+    'GHS_pittogrammi', 'GHS_avvertenza', 'Frasi_H', 'Frasi_P', 'Note',
+  ];
+
+  if (patch.CAS && !isValidCas(String(patch.CAS).trim())) {
+    throw makeApiError_('CAS_INVALID', 'Il CAS inserito non è valido.');
+  }
+  if (patch.Densita_stato && ENUMS.Densita_stato.indexOf(patch.Densita_stato) === -1) {
+    throw makeApiError_('BAD_REQUEST', 'Stato densità non valido.');
+  }
+
+  return withWriteLock_(function () {
+    var data = readSheetData('Sostanze');
+    var rowObj = null;
+    for (var i = 0; i < data.rows.length; i++) {
+      if (data.rows[i].ID_Sostanza === id && data.rows[i].Eliminato !== true && data.rows[i].Eliminato !== 'TRUE') {
+        rowObj = data.rows[i];
+        break;
+      }
+    }
+    if (!rowObj) throw makeApiError_('NOT_FOUND', 'Sostanza non trovata: ' + id);
+
+    var diff = {};
+    for (var k = 0; k < editable.length; k++) {
+      var field = editable[k];
+      if (patch.hasOwnProperty(field)) {
+        diff[field] = [rowObj[field], patch[field]];
+        rowObj[field] = patch[field];
+      }
+    }
+    rowObj.Modificato_il = nowIso();
+    var saved = updateRowObject(data.sheet, data.headers, rowObj._rowIndex, rowObj);
+    writeLog('updateSostanza', 'Sostanze', id, diff);
+    return saved;
+  });
+}
+
+function apiDeleteSostanza_(params) {
+  var id = params && params.id ? String(params.id).trim() : '';
+  if (!id) throw makeApiError_('BAD_REQUEST', 'ID_Sostanza mancante.');
+
+  return withWriteLock_(function () {
+    var confs = filterActiveRows_(readSheetData('Confezioni').rows);
+    var hasActive = confs.some(function (c) { return c.ID_Sostanza === id; });
+    if (hasActive) {
+      throw makeApiError_('BAD_REQUEST', 'Impossibile eliminare: esistono confezioni collegate a questa sostanza.');
+    }
+
+    var data = readSheetData('Sostanze');
+    for (var i = 0; i < data.rows.length; i++) {
+      if (data.rows[i].ID_Sostanza === id) {
+        data.rows[i].Eliminato = true;
+        data.rows[i].Modificato_il = nowIso();
+        updateRowObject(data.sheet, data.headers, data.rows[i]._rowIndex, data.rows[i]);
+        writeLog('deleteSostanza', 'Sostanze', id, { Eliminato: [false, true] });
+        return { id: id };
+      }
+    }
+    throw makeApiError_('NOT_FOUND', 'Sostanza non trovata: ' + id);
+  });
+}
+
+function apiCreateConfezione_(params) {
+  if (!params || !params.ID_Sostanza) {
+    throw makeApiError_('BAD_REQUEST', 'ID_Sostanza obbligatorio.');
+  }
+  var unita = params.Unita || 'g';
+  if (ENUMS.Unita.indexOf(unita) === -1) {
+    throw makeApiError_('BAD_REQUEST', 'Unità non valida: ' + unita);
+  }
+  var statoFisico = params.Stato_fisico || 'ALTRO';
+  if (ENUMS.Stato_fisico.indexOf(statoFisico) === -1) {
+    throw makeApiError_('BAD_REQUEST', 'Stato fisico non valido.');
+  }
+  var stato = params.Stato || 'SIGILLATO';
+  if (ENUMS.Stato_confezione.indexOf(stato) === -1) {
+    throw makeApiError_('BAD_REQUEST', 'Stato confezione non valido.');
+  }
+  var qInit = Number(params.Quantita_iniziale);
+  if (isNaN(qInit) || qInit < 0) {
+    throw makeApiError_('BAD_REQUEST', 'Quantità iniziale non valida.');
+  }
+  var qRes = params.Quantita_residua !== undefined && params.Quantita_residua !== '' ? Number(params.Quantita_residua) : qInit;
+  if (isNaN(qRes) || qRes < 0) {
+    throw makeApiError_('BAD_REQUEST', 'Quantità residua non valida.');
+  }
+
+  var now = nowIso();
+  return withWriteLock_(function () {
+    var id = nextId('C');
+    var obj = {
+      ID_Confezione: id,
+      ID_Sostanza: String(params.ID_Sostanza).trim(),
+      Produttore: params.Produttore || '',
+      Codice_prodotto: params.Codice_prodotto || '',
+      Lotto: params.Lotto || '',
+      Grado_purezza: params.Grado_purezza || '',
+      Concentrazione: params.Concentrazione || '',
+      Stato_fisico: statoFisico,
+      Densita_confezione_g_mL: params.Densita_confezione_g_mL !== undefined && params.Densita_confezione_g_mL !== '' ? Number(params.Densita_confezione_g_mL) : '',
+      Quantita_iniziale: qInit,
+      Quantita_residua: qRes,
+      Unita: unita,
+      Soglia_minima: params.Soglia_minima !== undefined && params.Soglia_minima !== '' ? Number(params.Soglia_minima) : '',
+      Posizione: params.Posizione || '',
+      Data_arrivo: params.Data_arrivo || '',
+      Data_apertura: params.Data_apertura || '',
+      Data_scadenza: params.Data_scadenza || '',
+      Stato: stato,
+      SDS_file_id: params.SDS_file_id || '',
+      SDS_url: params.SDS_url || '',
+      SDS_revisione: params.SDS_revisione || '',
+      SDS_lingua: params.SDS_lingua || 'it',
+      Note: params.Note || '',
+      Creato_il: now,
+      Modificato_il: now,
+      Eliminato: false,
+    };
+    var saved = appendRowObject('Confezioni', obj);
+    writeLog('createConfezione', 'Confezioni', id, { ID_Sostanza: obj.ID_Sostanza, Produttore: obj.Produttore });
+    return saved;
+  });
+}
+
+function apiUpdateConfezione_(params) {
+  var id = params && params.id ? String(params.id).trim() : '';
+  var patch = (params && params.patch) || {};
+  if (!id) throw makeApiError_('BAD_REQUEST', 'ID_Confezione mancante.');
+
+  var editable = [
+    'Produttore', 'Codice_prodotto', 'Lotto', 'Grado_purezza', 'Concentrazione',
+    'Stato_fisico', 'Densita_confezione_g_mL', 'Quantita_iniziale', 'Quantita_residua',
+    'Unita', 'Soglia_minima', 'Posizione', 'Data_arrivo', 'Data_apertura',
+    'Data_scadenza', 'Stato', 'SDS_revisione', 'SDS_lingua', 'Note',
+  ];
+
+  return withWriteLock_(function () {
+    var data = readSheetData('Confezioni');
+    var rowObj = null;
+    for (var i = 0; i < data.rows.length; i++) {
+      if (data.rows[i].ID_Confezione === id && data.rows[i].Eliminato !== true && data.rows[i].Eliminato !== 'TRUE') {
+        rowObj = data.rows[i];
+        break;
+      }
+    }
+    if (!rowObj) throw makeApiError_('NOT_FOUND', 'Confezione non trovata: ' + id);
+
+    var diff = {};
+    for (var k = 0; k < editable.length; k++) {
+      var f = editable[k];
+      if (patch.hasOwnProperty(f)) {
+        diff[f] = [rowObj[f], patch[f]];
+        rowObj[f] = patch[f];
+      }
+    }
+    rowObj.Modificato_il = nowIso();
+    var saved = updateRowObject(data.sheet, data.headers, rowObj._rowIndex, rowObj);
+    writeLog('updateConfezione', 'Confezioni', id, diff);
+    return saved;
+  });
+}
+
+function apiSetQuantita_(params) {
+  var id = params && params.id ? String(params.id).trim() : '';
+  var mode = params && params.mode ? params.mode : 'set';
+  var value = Number(params && params.value);
+  if (!id || isNaN(value)) {
+    throw makeApiError_('BAD_REQUEST', 'Parametri non validi per la quantità.');
+  }
+
+  return withWriteLock_(function () {
+    var data = readSheetData('Confezioni');
+    var rowObj = null;
+    for (var i = 0; i < data.rows.length; i++) {
+      if (data.rows[i].ID_Confezione === id && data.rows[i].Eliminato !== true && data.rows[i].Eliminato !== 'TRUE') {
+        rowObj = data.rows[i];
+        break;
+      }
+    }
+    if (!rowObj) throw makeApiError_('NOT_FOUND', 'Confezione non trovata: ' + id);
+
+    var current = Number(rowObj.Quantita_residua || 0);
+    var nextVal = mode === 'delta' ? (current + value) : value;
+    nextVal = Math.round(nextVal * 10000) / 10000;
+    if (nextVal < 0) {
+      throw makeApiError_('BAD_REQUEST', 'La quantità residua non può diventare negativa.');
+    }
+
+    var diff = { Quantita_residua: [current, nextVal] };
+    rowObj.Quantita_residua = nextVal;
+    if (rowObj.Stato === 'SIGILLATO' && nextVal < Number(rowObj.Quantita_iniziale || 0)) {
+      rowObj.Stato = 'APERTO';
+      if (!rowObj.Data_apertura) {
+        rowObj.Data_apertura = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+      }
+    }
+    rowObj.Modificato_il = nowIso();
+    var saved = updateRowObject(data.sheet, data.headers, rowObj._rowIndex, rowObj);
+    writeLog('setQuantita', 'Confezioni', id, diff);
+    if (nextVal === 0) {
+      saved.suggestEsaurito = true;
+    }
+    return saved;
+  });
+}
+
+function apiDeleteConfezione_(params) {
+  var id = params && params.id ? String(params.id).trim() : '';
+  if (!id) throw makeApiError_('BAD_REQUEST', 'ID_Confezione mancante.');
+
+  return withWriteLock_(function () {
+    var data = readSheetData('Confezioni');
+    for (var i = 0; i < data.rows.length; i++) {
+      if (data.rows[i].ID_Confezione === id) {
+        data.rows[i].Eliminato = true;
+        data.rows[i].Modificato_il = nowIso();
+        updateRowObject(data.sheet, data.headers, data.rows[i]._rowIndex, data.rows[i]);
+        writeLog('deleteConfezione', 'Confezioni', id, { Eliminato: [false, true] });
+        return { id: id };
+      }
+    }
+    throw makeApiError_('NOT_FOUND', 'Confezione non trovata: ' + id);
+  });
+}
+
+function normalizeCsvUnit_(unit) {
+  var u = String(unit || '').trim().toLowerCase();
+  if (u === 'ml' || u === 'millilitri' || u === 'millilitro') return 'mL';
+  if (u === 'l' || u === 'litri' || u === 'litro') return 'L';
+  if (u === 'kg' || u === 'chilogrammi' || u === 'chilo') return 'kg';
+  if (u === 'mg' || u === 'milligrammi') return 'mg';
+  if (u === 'g' || u === 'grammi' || u === 'grammo') return 'g';
+  if (u === 'pz' || u === 'pezzi' || u === 'pezzo' || u === 'unità' || u === 'unita') return 'pz';
+  return (typeof ENUMS !== 'undefined' && ENUMS.Unita && ENUMS.Unita.indexOf(u) !== -1) ? u : 'g';
+}
+
+function apiImportCsvBatch_(params) {
+  var rows = (params && Array.isArray(params.rows)) ? params.rows : [];
+  if (rows.length === 0) {
+    return { ok: true, results: [] };
+  }
+
+  var results = [];
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i] || {};
+    try {
+      var nome = String(row.Nome || row.nome || '').trim();
+      var cas = String(row.CAS || row.cas || '').trim();
+      if (!nome && !cas) {
+        results.push({ ok: false, error: 'Riga vuota (manca Nome e CAS)', index: i });
+        continue;
+      }
+
+      var existingId = null;
+      if (cas && isValidCas(cas)) {
+        existingId = findExistingSostanzaId_(null, [{ cas: cas }]);
+      }
+
+      var sostanzaId = existingId;
+      if (!sostanzaId) {
+        var created = apiCreateSostanza_({
+          Nome: nome || cas,
+          CAS: (cas && isValidCas(cas)) ? cas : '',
+          Formula: row.Formula || row.formula || '',
+          Note: row.Note_sostanza || row.Note || '',
+          manual: !Boolean(row.autoEnrich),
+        });
+        sostanzaId = created.ID_Sostanza;
+      }
+
+      var qInit = Number(String(row.Quantita_iniziale || row.Quantita || row.quantita || '0').replace(',', '.'));
+      if (isNaN(qInit) || qInit < 0) qInit = 0;
+      var qResRaw = row.Quantita_residua !== undefined && row.Quantita_residua !== ''
+        ? Number(String(row.Quantita_residua).replace(',', '.'))
+        : qInit;
+      var qRes = isNaN(qResRaw) || qResRaw < 0 ? qInit : qResRaw;
+
+      var conf = apiCreateConfezione_({
+        ID_Sostanza: sostanzaId,
+        Produttore: String(row.Produttore || row.produttore || '').trim(),
+        Codice_prodotto: String(row.Codice_prodotto || '').trim(),
+        Lotto: String(row.Lotto || '').trim(),
+        Grado_purezza: String(row.Grado_purezza || row.Purezza || '').trim(),
+        Concentrazione: String(row.Concentrazione || '').trim(),
+        Stato_fisico: String(row.Stato_fisico || 'ALTRO').trim(),
+        Quantita_iniziale: qInit,
+        Quantita_residua: qRes,
+        Unita: normalizeCsvUnit_(row.Unita || row.unita || 'g'),
+        Posizione: String(row.Posizione || row.posizione || '').trim(),
+        Data_arrivo: row.Data_arrivo || '',
+        Data_apertura: row.Data_apertura || '',
+        Data_scadenza: row.Data_scadenza || '',
+        Stato: String(row.Stato || 'SIGILLATO').trim(),
+        Note: String(row.Note_confezione || row.Note || '').trim(),
+      });
+
+      results.push({
+        ok: true,
+        index: i,
+        sostanzaId: sostanzaId,
+        confezioneId: conf.ID_Confezione,
+        createdSostanza: !existingId,
+      });
+    } catch (e) {
+      results.push({
+        ok: false,
+        index: i,
+        error: e && e.message ? e.message : String(e),
+      });
+    }
+  }
+
+  return { ok: true, results: results };
+}
