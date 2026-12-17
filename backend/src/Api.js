@@ -619,3 +619,153 @@ function apiDeleteConfezione_(params) {
     throw makeApiError_('NOT_FOUND', 'Confezione non trovata: ' + id);
   });
 }
+
+function apiImportCsvBatch_(params) {
+  var items = (params && Array.isArray(params.items)) ? params.items : [];
+  if (!items.length) {
+    throw makeApiError_('BAD_REQUEST', 'Nessuna riga da importare.');
+  }
+
+  var results = [];
+
+  for (var i = 0; i < items.length; i++) {
+    var raw = items[i] || {};
+    var cas = String(raw.cas || '').trim();
+    var qty = Number(raw.quantita);
+    var source = String(raw.source || '').trim();
+    var unita = String(raw.unita || 'g').trim();
+    if (ENUMS.Unita.indexOf(unita) === -1) {
+      unita = 'g';
+    }
+
+    if (!cas || !isValidCas(cas) || isNaN(qty) || qty < 0) {
+      results.push({
+        cas: cas,
+        status: 'skipped',
+        reason: 'CAS non valido o quantità errata'
+      });
+      continue;
+    }
+
+    try {
+      var existingId = findExistingSostanzaId_(null, [{ cas: cas }]);
+      var sostanzaId = existingId;
+      var nomeSostanza = '';
+      var isNewSostanza = false;
+
+      if (!sostanzaId) {
+        var cids = pubchemSearchCids_(cas, false, true);
+        var cid = (cids && cids.length > 0) ? cids[0] : '';
+        var now = nowIso();
+
+        var newSost = {
+          ID_Sostanza: '',
+          Nome: cas,
+          Nome_PubChem: '',
+          Nome_IUPAC: '',
+          CAS: cas,
+          CAS_alternativi: '',
+          CID: cid,
+          Formula: '',
+          Massa_molare_g_mol: '',
+          SMILES: '',
+          InChIKey: '',
+          Densita_g_mL: '',
+          Densita_stato: 'ASSENTE',
+          Densita_candidati: '[]',
+          T_fusione_C: '',
+          T_ebollizione_C: '',
+          Punto_infiammabilita_C: '',
+          Proprieta_raw: '',
+          GHS_pittogrammi: '',
+          GHS_avvertenza: '',
+          Frasi_H: '',
+          Frasi_P: '',
+          GHS_fonte: '',
+          Link_PubChem: '',
+          Stato_arricchimento: cid ? 'IN_ATTESA' : 'MANUALE',
+          Tentativi_arricchimento: 0,
+          Errore: '',
+          Data_arricchimento: '',
+          Note: 'Importato da CSV',
+          Creato_il: now,
+          Modificato_il: now,
+          Eliminato: false,
+        };
+
+        if (cid) {
+          newSost.Tentativi_arricchimento = 1;
+          try {
+            applyEnrichmentToRecord_(newSost, cid, cas);
+            if (newSost.Nome_PubChem) newSost.Nome = newSost.Nome_PubChem;
+          } catch (enrichErr) {
+            newSost.Stato_arricchimento = 'ERRORE';
+            newSost.Errore = enrichErr.message;
+          }
+        }
+
+        sostanzaId = withWriteLock_(function () {
+          var recheck = findExistingSostanzaId_(cid || null, [{ cas: cas }]);
+          if (recheck) return recheck;
+          newSost.ID_Sostanza = nextId('S');
+          var saved = appendRowObject('Sostanze', newSost);
+          writeLog('importCsvSostanza', 'Sostanze', saved.ID_Sostanza, { cas: cas, cid: cid });
+          isNewSostanza = true;
+          return saved.ID_Sostanza;
+        });
+
+        nomeSostanza = newSost.Nome;
+      }
+
+      var sdsUrlFromTemplate = '';
+      if (source) {
+        var prodData = readSheetData('Produttori');
+        var foundProd = null;
+        for (var p = 0; p < prodData.rows.length; p++) {
+          if (String(prodData.rows[p].Nome).trim().toLowerCase() === source.toLowerCase()) {
+            foundProd = prodData.rows[p];
+            break;
+          }
+        }
+        if (foundProd) {
+          source = foundProd.Nome;
+          if (foundProd.Template_SDS) {
+            sdsUrlFromTemplate = String(foundProd.Template_SDS).replace(/\{CAS\}/gi, encodeURIComponent(cas));
+          }
+        } else {
+          apiUpsertProduttore_({ Nome: source, Verificato: false, Note: 'Creato da import CSV' });
+        }
+      }
+
+      var conf = apiCreateConfezione_({
+        ID_Sostanza: sostanzaId,
+        Produttore: source,
+        Quantita_iniziale: qty,
+        Quantita_residua: qty,
+        Unita: unita,
+        Stato_fisico: 'ALTRO',
+        Stato: 'SIGILLATO',
+        SDS_url: sdsUrlFromTemplate,
+        Note: 'Importato da CSV'
+      });
+
+      results.push({
+        cas: cas,
+        status: 'ok',
+        sostanzaId: sostanzaId,
+        confezioneId: conf.ID_Confezione,
+        nome: nomeSostanza,
+        isNewSostanza: isNewSostanza,
+        sdsUrl: sdsUrlFromTemplate
+      });
+    } catch (err) {
+      results.push({
+        cas: cas,
+        status: 'error',
+        reason: err.message
+      });
+    }
+  }
+
+  return { ok: true, results: results };
+}
