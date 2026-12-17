@@ -75,6 +75,33 @@ function doPost(e) {
       case 'upsertPosizione':
         data = apiUpsertPosizione_(params);
         break;
+      case 'searchCompound':
+        data = apiSearchCompound_(params);
+        break;
+      case 'createSostanza':
+        data = apiCreateSostanza_(params);
+        break;
+      case 'reenrichSostanza':
+        data = reenrichSostanzaById_(params.id);
+        break;
+      case 'updateSostanza':
+        data = apiUpdateSostanza_(params);
+        break;
+      case 'deleteSostanza':
+        data = apiDeleteSostanza_(params);
+        break;
+      case 'createConfezione':
+        data = apiCreateConfezione_(params);
+        break;
+      case 'updateConfezione':
+        data = apiUpdateConfezione_(params);
+        break;
+      case 'setQuantita':
+        data = apiSetQuantita_(params);
+        break;
+      case 'deleteConfezione':
+        data = apiDeleteConfezione_(params);
+        break;
       default:
         return errorResponse_('BAD_REQUEST', 'Azione non supportata: ' + action);
     }
