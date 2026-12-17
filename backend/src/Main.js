@@ -105,6 +105,9 @@ function doPost(e) {
       case 'uploadSds':
         data = apiUploadSds_(params);
         break;
+      case 'importCsvBatch':
+        data = apiImportCsvBatch_(params);
+        break;
       default:
         return errorResponse_('BAD_REQUEST', 'Azione non supportata: ' + action);
     }
