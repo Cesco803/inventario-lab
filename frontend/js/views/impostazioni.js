@@ -31,6 +31,7 @@ export function renderImpostazioni(root, ctx) {
       <div class="card">
         <div class="sect" style="margin-bottom:8px">Laboratorio ed Etichette</div>
         <div class="field"><label>Nome del laboratorio (stampato sulle etichette)</label><input id="cfg-labname" value="${esc(cfg.labName)}"></div>
+        <div class="field"><label>URL pubblico app per i Data Matrix (opzionale, default: URL corrente)</label><input id="cfg-appurl" type="url" value="${esc(cfg.appBaseUrl || '')}" placeholder="https://tuo-utente.github.io/inventario-lab/"></div>
         <div class="field">
           <label>Logo del laboratorio (PNG/JPG/SVG)</label>
           <div style="display:flex;align-items:center;gap:10px">
@@ -143,6 +144,7 @@ export function renderImpostazioni(root, ctx) {
   root.querySelector('#btn-save-lab').onclick = () => {
     saveConfig({
       labName: root.querySelector('#cfg-labname').value.trim() || 'Laboratorio Chimico',
+      appBaseUrl: root.querySelector('#cfg-appurl').value.trim(),
       sdsAnniAvviso: Number(root.querySelector('#cfg-sds-anni').value) || 3,
       giorniAvvisoScadenza: Number(root.querySelector('#cfg-scad-gg').value) || 60,
     });

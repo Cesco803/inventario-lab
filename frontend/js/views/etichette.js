@@ -42,8 +42,8 @@ export async function renderEtichette(root, ctx, queryParams) {
           <div class="field">
             <label>Contenuto codice</label>
             <select id="lbl-payload">
-              <option value="id" ${prefs.payload === 'id' ? 'selected' : ''}>Solo ID (consigliato)</option>
-              <option value="url" ${prefs.payload === 'url' ? 'selected' : ''}>URL completo</option>
+              <option value="url" ${prefs.payload !== 'id' ? 'selected' : ''}>Link alla scheda reagente (consigliato)</option>
+              <option value="id" ${prefs.payload === 'id' ? 'selected' : ''}>Solo ID (compatto)</option>
             </select>
           </div>
           <div class="field">

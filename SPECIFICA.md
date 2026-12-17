@@ -547,8 +547,8 @@ L'utente può aggiungere o modificare produttori e template dalle Impostazioni, 
 
 ### 10.1 Contenuto del codice
 - Impostazione `LABEL_PAYLOAD`:
-  - `"id"` (**predefinito**): il codice contiene solo `C00042`. Il simbolo è minuscolo (Data Matrix 12×12 moduli) e **non si rompe mai**, anche se un giorno l'app cambia indirizzo. Si legge con lo scanner dell'app, che apre subito la scheda della confezione.
-  - `"url"`: il codice contiene `{APP_BASE_URL}#/c/C00042`. Così alcune fotocamere di sistema possono aprire direttamente l'app, ma il simbolo diventa circa due volte più grande (~24×24 moduli). Il supporto ai Data Matrix nelle fotocamere di sistema varia da telefono a telefono.
+  - `"url"` (**predefinito**): il codice contiene `{APP_BASE_URL}#/c/C00042`, così scansionando con lo scanner/fotocamera normale del telefono si apre direttamente la scheda del reagente nell'app. (`APP_BASE_URL` usa di default l'URL corrente dell'app, ma è personalizzabile nelle Impostazioni.)
+  - `"id"`: il codice contiene solo `C00042` (simbolo più compatto 12×12 moduli, leggibile dallo scanner interno dell'app).
 - Lo scanner dell'app riconosce entrambi i formati (regex `/C\d{5}/i`).
 
 ### 10.2 Generazione

@@ -50,9 +50,10 @@ export function renderSingleLabelHtml(bwipjs, conf, subst, config, prefs) {
   const preset = LABEL_PRESETS[prefs.preset] || LABEL_PRESETS.completa;
   const w = prefs.customW && prefs.preset === 'custom' ? prefs.customW : preset.w;
   const h = prefs.customH && prefs.preset === 'custom' ? prefs.customH : preset.h;
-  const payload = prefs.payload === 'url'
-    ? `${location.origin}${location.pathname}#/c/${conf.ID_Confezione}`
-    : conf.ID_Confezione;
+  const baseUrl = (config.appBaseUrl || `${location.origin}${location.pathname}`).replace(/#.*$/, '');
+  const payload = prefs.payload === 'id'
+    ? conf.ID_Confezione
+    : `${baseUrl}#/c/${conf.ID_Confezione}`;
 
   const dmSvg = makeDataMatrixSvg(bwipjs, payload, Number(prefs.moduleMm || 0.4), preset.rect);
 

@@ -8,13 +8,14 @@ const KEYS = {
 const DEFAULT_CONFIG = {
   backendUrl: '',
   apiToken: '',
+  appBaseUrl: '',
   labName: 'Laboratorio Chimico',
   labLogo: '',
   sdsAnniAvviso: 3,
   giorniAvvisoScadenza: 60,
   labelPrefs: {
     preset: 'completa',
-    payload: 'id',
+    payload: 'url',
     moduleMm: 0.4,
     showGhs: false,
     showLogo: true,
