@@ -1,0 +1,12 @@
+# Node / tools
+node_modules/
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Secrets / local clasp auth
+.clasprc.json
+backend/.clasp.json

@@ -1,0 +1,7 @@
+# Registro delle decisioni (DECISIONS.md)
+
+Formato: `Fase | Problema | Scelta | Motivo`
+
+- **Fase 0** | Node.js installato sul PC è v6.14.0 (Brackets) | Creato `backend/tools/fetch-fixtures.mjs` per Node ≥ 18 e scaricate le fixture tramite PowerShell | Permette di completare Fase 0 subito; per `node --test` (Fase 2) e `clasp` servirà Node ≥ 18.
+- **Fase 0** | [VERIFICARE] `GET /rest/pug/compound/xref/RN/{cas}/cids/JSON` | Verificato funzionante: `64-17-5` → CID 702; `1330-20-7` → CID 887 (dove `name/1330-20-7` dava 404) | Da mantenere come ripiego in `PubChem.js` quando `name/{cas}` non trova risultati.
+- **Fase 0** | [VERIFICARE] Nomi proprietà SMILES su PubChem | Verificato: `/property/.../SMILES,ConnectivitySMILES/JSON` restituisce entrambi i campi `SMILES` e `ConnectivitySMILES` | In `PubChem.js` leggere `SMILES || ConnectivitySMILES || IsomericSMILES || CanonicalSMILES`.
