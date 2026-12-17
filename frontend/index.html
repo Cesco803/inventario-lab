@@ -12,6 +12,12 @@
 <body>
   <div id="app" class="app-shell">
     <div id="offline-banner" class="offline-banner hidden"></div>
+    <section id="csv-import-box" class="csv-import-box">
+      <label for="csvFileInput">Importa CSV (CAS, quantità, source):</label>
+      <input type="file" id="csvFileInput" accept=".csv,text/csv">
+      <button type="button" id="btnImportCsv">Importa CSV</button>
+      <span id="csvImportStatus" role="status" aria-live="polite"></span>
+    </section>
     <main id="view-root" class="view-root"></main>
     <nav class="tabbar" aria-label="Navigazione principale">
       <a href="#/" data-route="/" class="tab-item">
